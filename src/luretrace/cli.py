@@ -72,9 +72,17 @@ def _drain(cfg, as_json: bool) -> list[Verdict]:
             if job.kind == "eml":
                 got = asyncio.run(scan_message(job.raw, cfg))
             else:
-                got = [asyncio.run(scan_url(job.url, cfg, rescan=cfg.rescan_auto))]
+                ctx = job.context or {}
+                recipients = [r for r in ctx.get("recipients", []) if isinstance(r, str)]
+                got = [asyncio.run(scan_url(job.url, cfg, rescan=cfg.rescan_auto,
+                                            recipients=recipients, job_id=job.job_id,
+                                            context=ctx))]
         except Exception as exc:
             print(f"[luretrace] inbox job failed ({job.path.name}): {exc}", file=sys.stderr)
+            if job.job_id:
+                from .jobs import record_failed
+                record_failed(cfg.output_dir, job.job_id, str(exc).splitlines()[0] if str(exc) else
+                              type(exc).__name__, job.context)
             inbox.fail(job)
             continue
         inbox.done(job)

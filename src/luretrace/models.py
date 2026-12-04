@@ -53,6 +53,8 @@ class Verdict:
     origin: str = "body"  # body | attachment:<name> | qr:<name>
     rescan_of: str | None = None  # the earlier label when this run is a rescan
     actions: list[dict] = field(default_factory=list)  # response actions taken
+    job_id: str | None = None  # id of the API / inbox job that asked for this scan
+    context: dict = field(default_factory=dict)  # caller's correlation data, echoed back verbatim
 
     def to_dict(self) -> dict:
         return asdict(self)
