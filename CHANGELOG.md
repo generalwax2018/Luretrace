@@ -5,6 +5,15 @@ changes between minor versions.
 
 ## [Unreleased]
 
+### Added
+- Asynchronous scan API (`POST /api/v1/scans`, `GET /api/v1/scans/{id}`), bearer-token only and off
+  until `LURETRACE_API_TOKEN` is set. See `docs/api.md`.
+- Jobs: every queued link has an id, and its outcome (including skipped and failed scans) is
+  recorded under `<scans>/_jobs/<id>.json`. `context` and `recipients` now reach the worker and
+  are echoed on the verdict (`job_id`, `context`).
+- Gate `unknown_action=scan` now does something: it queues the link for the worker (deduped and
+  rate-limited) and isolates the current click. Before, it returned a `scan` action nothing handled.
+
 ### Security
 - Egress guard rewritten as a local forward proxy (`guardproxy`). The previous Playwright route
   guard was bypassed by HTTP redirects (a public page could 302 the worker to an internal or
