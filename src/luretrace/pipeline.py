@@ -26,7 +26,23 @@ RANK = {"skipped": 0, "clean": 0, "suspicious": 1, "malicious": 2}
 
 async def scan_url(original: str, cfg: Config, message_id: str | None = None,
                    origin: str = "body", recipients=(), rescan: bool = False,
-                   rescan_of: str | None = None) -> Verdict:
+                   rescan_of: str | None = None, job_id: str | None = None,
+                   context: dict | None = None) -> Verdict:
+    """Detonate one link and act on the verdict. When job_id is set the result is also
+    recorded under <output_dir>/_jobs/<job_id>.json, whichever way the scan ends, so an API
+    caller can always read an answer for the job it queued."""
+    verdict = await _scan_url(original, cfg, message_id, origin, recipients, rescan, rescan_of,
+                              job_id, context)
+    if job_id:
+        from .jobs import record_done
+        record_done(cfg.output_dir, verdict)
+    return verdict
+
+
+async def _scan_url(original: str, cfg: Config, message_id: str | None,
+                    origin: str, recipients, rescan: bool,
+                    rescan_of: str | None, job_id: str | None,
+                    context: dict | None) -> Verdict:
     """Detonate one link and act on the verdict.
 
     origin:    where the link was found ("body", "attachment:<name>", "qr:<name>").
@@ -38,7 +54,7 @@ async def scan_url(original: str, cfg: Config, message_id: str | None = None,
     verdict = Verdict(
         url=url, original_url=original, label="skipped", score=0, complete=True,
         started_at=started.isoformat(), message_id=message_id, origin=origin,
-        rescan_of=rescan_of,
+        rescan_of=rescan_of, job_id=job_id, context=dict(context or {}),
     )
     if in_domains(url, cfg.allowlist_domains):
         return verdict

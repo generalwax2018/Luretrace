@@ -6,6 +6,13 @@ changes between minor versions.
 ## [Unreleased]
 
 ### Added
+- Asynchronous scan API (`POST /api/v1/scans`, `GET /api/v1/scans/{id}`), bearer-token only and off
+  until `LURETRACE_API_TOKEN` is set. See `docs/api.md`.
+- Jobs: every queued link has an id, and its outcome (including skipped and failed scans) is
+  recorded under `<scans>/_jobs/<id>.json`. `context` and `recipients` now reach the worker and
+  are echoed on the verdict (`job_id`, `context`).
+- Gate `unknown_action=scan` now does something: it queues the link for the worker (deduped and
+  rate-limited) and isolates the current click. Before, it returned a `scan` action nothing handled.
 - Credential-page host signals: `brand_lookalike_domain` (homoglyph, typosquat or brand-in-name
   domains such as `micros0ft-...`), `credential_page_on_free_hosting`, `credential_page_risky_tld`
   and `credential_page_on_ip`. Each is weak alone and stays under the suspicious threshold.

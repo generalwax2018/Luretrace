@@ -90,6 +90,12 @@ Set `LURETRACE_INBOX` to a directory the isolated worker drains and the console'
 submissions are queued there instead of being detonated on the console host. See
 `webapp/README.md`.
 
+## Scan API
+
+Other tools can queue a scan and poll for the result over HTTP (bearer token, off by default).
+See [`docs/api.md`](docs/api.md). To adopt it without agents or endpoint installs, see
+[`docs/enterprise.md`](docs/enterprise.md).
+
 ## Click-time gate (inline)
 
 An optional enforcement layer that moves the check to the moment of the click: the navigation is
