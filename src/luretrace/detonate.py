@@ -146,6 +146,7 @@ async def detonate(url: str, cfg: Config, outdir: Path) -> tuple[list[Hop], bool
                     requests.clear()
                     blocked.clear()
                 n_downloads, n_pages = len(downloads), len(opened)
+                download_nav = False
                 if not preloaded:
                     try:
                         resp = await page.goto(
@@ -162,9 +163,15 @@ async def detonate(url: str, cfg: Config, outdir: Path) -> tuple[list[Hop], bool
                                 chain.append(req.url)
                             hop.redirects = list(reversed(chain))
                     except Exception as exc:  # navigation failed, or turned into a download
-                        if "Download is starting" not in str(exc):
+                        if "Download is starting" in str(exc):
+                            download_nav = True
+                        else:
                             hop.error = str(exc).splitlines()[0][:300]
                 await _settle(page, cfg)
+                if download_nav:
+                    # The download event arrives just after goto() raises, and networkidle returns
+                    # at once on the page we are leaving: wait for it or the payload is never hashed.
+                    await _wait_until(lambda seen=n_downloads: bool(tasks) or len(downloads) > seen, cfg)
                 if tasks:
                     await asyncio.gather(*tasks, return_exceptions=True)
                     tasks.clear()
@@ -285,12 +292,25 @@ async def _snapshot(page, hop: Hop, outdir: Path) -> list[dict]:
     links: list[dict] = []
     passwords = emails = 0
     actions: list[str] = []
+    framed_text: list[str] = []
+    framed_html: list[str] = []
     for frame in page.frames:
         try:
-            passwords += await frame.locator("input[type=password]").count()
-            emails += await frame.locator(EMAIL_SEL).count()
+            frame_passwords = await frame.locator("input[type=password]").count()
+            frame_emails = await frame.locator(EMAIL_SEL).count()
+            passwords += frame_passwords
+            emails += frame_emails
             actions += await frame.eval_on_selector_all("form[action]", "els => els.map(e => e.action)")
             links += await frame.eval_on_selector_all("a[href], area[href]", LINKS_JS)
+            framed_form = frame != page.main_frame and (frame_passwords or frame_emails)
+            if framed_form and frame.url.startswith("http"):
+                hop.credential_frame_url = hop.credential_frame_url or frame.url
+                try:
+                    hop.frame_title = hop.frame_title or (await frame.title())[:300]
+                    framed_text.append((await frame.inner_text("body", timeout=3000))[:1500])
+                    framed_html.append(await frame.content())
+                except Exception:
+                    pass
         except Exception:
             continue
     hop.has_password_field = passwords > 0
@@ -300,6 +320,8 @@ async def _snapshot(page, hop: Hop, outdir: Path) -> list[dict]:
         hop.text_excerpt = (await page.inner_text("body", timeout=3000))[:2000]
     except Exception:
         pass
+    if framed_text:
+        hop.text_excerpt = "\n".join([hop.text_excerpt, *framed_text])[:4000]
     try:
         shot = outdir / f"hop_{hop.index}.png"
         await page.screenshot(path=str(shot), timeout=10000)
@@ -308,7 +330,8 @@ async def _snapshot(page, hop: Hop, outdir: Path) -> list[dict]:
         pass
     try:
         html = outdir / f"hop_{hop.index}.html"
-        html.write_text(await page.content(), encoding="utf-8")
+        framed = "".join("\n<!-- frame -->\n" + h for h in framed_html)
+        html.write_text(await page.content() + framed, encoding="utf-8")
         hop.html_path = str(html)
     except Exception:
         pass
