@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from urllib.parse import urlsplit
 
 from .domains import in_domains, registrable
 
@@ -20,6 +21,12 @@ BORING_DOMAINS = {
     "w3.org", "aka.ms", "facebook.com", "twitter.com", "x.com", "linkedin.com", "youtube.com",
     "instagram.com", "mozilla.org", "cloudflare.com",
 }
+
+# File types worth detonating when a lure page links to them on its own host.
+RISKY_DOWNLOAD = re.compile(
+    r"(?i)\.(?:zip|rar|7z|iso|img|exe|msi|scr|bat|cmd|ps1|vbs|jse|wsf|lnk|hta|jar|dll|"
+    r"docm|xlsm|pptm|svg|mht|one)$"
+)
 
 LURE_WORDS = re.compile(
     r"(?i)\b(view|open|review|access|download|read|see|preview|continue|proceed|sign|verify|"
@@ -43,7 +50,10 @@ def pick_next(links: list[dict], current_url: str, seen: set[str]) -> dict | Non
         if not href.lower().startswith(("http://", "https://")) or href in seen:
             continue
         reg = registrable(href)
-        if reg == here or reg in BORING_DOMAINS:
+        if reg in BORING_DOMAINS:
+            continue
+        # Same-site links are boilerplate, except a payload served from the lure's own host.
+        if reg == here and not RISKY_DOWNLOAD.search(urlsplit(href).path):
             continue
         text = link.get("text") or ""
         score = 2 * len(LURE_WORDS.findall(text)) + (1 if LURE_WORDS.search(href) else 0)
