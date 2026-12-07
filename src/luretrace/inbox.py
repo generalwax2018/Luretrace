@@ -26,6 +26,7 @@ class Job:
     raw: bytes | None = None
     source: str = "inbox"
     context: dict | None = None
+    job_id: str | None = None
 
 
 def _name(suffix: str) -> str:
@@ -40,10 +41,33 @@ def _write_atomic(target: Path, data: bytes) -> Path:
     return target
 
 
-def enqueue_url(inbox: str | Path, url: str, source: str = "console", context=None) -> Path:
-    payload = {"url": url, "source": source, "context": context or {},
+def enqueue_url(inbox: str | Path, url: str, source: str = "console", context=None,
+                job_id: str | None = None) -> Path:
+    """Queue a link. The file is named <job_id>.url.json, so a caller that passed (or is given
+    back) the job id can find it as queued, running (".claimed") or failed (failed/)."""
+    from .jobs import new_job_id
+    job_id = job_id or new_job_id()
+    payload = {"url": url, "source": source, "context": context or {}, "job_id": job_id,
                "submitted_at": datetime.now(timezone.utc).isoformat()}
-    return _write_atomic(Path(inbox) / _name(".url.json"), json.dumps(payload).encode())
+    return _write_atomic(Path(inbox) / f"{job_id}.url.json", json.dumps(payload).encode())
+
+
+def job_id_of(path: Path) -> str:
+    """The job id a queued file belongs to (its name without the .url.json[.claimed] suffix)."""
+    name = path.name.removesuffix(".claimed")
+    return name.removesuffix(".url.json").removesuffix(".eml")
+
+
+def job_state(inbox: str | Path, job_id: str) -> str | None:
+    """queued | running | failed, or None when the inbox holds no such job."""
+    root = Path(inbox)
+    if (root / f"{job_id}.url.json").exists():
+        return "queued"
+    if (root / f"{job_id}.url.json.claimed").exists():
+        return "running"
+    if (root / "failed" / f"{job_id}.url.json").exists():
+        return "failed"
+    return None
 
 
 def enqueue_eml(inbox: str | Path, raw: bytes) -> Path:
@@ -68,7 +92,7 @@ def claim(inbox: str | Path, limit: int = 50) -> Iterator[Job]:
             else:
                 d = json.loads(claimed.read_text(encoding="utf-8"))
                 yield Job("url", claimed, url=str(d["url"]), source=d.get("source", "inbox"),
-                          context=d.get("context") or {})
+                          context=d.get("context") or {}, job_id=d.get("job_id") or job_id_of(claimed))
         except Exception:
             fail(Job("url", claimed))
         limit -= 1

@@ -40,3 +40,5 @@ ignore = ["B008"]  # FastAPI's File()/Form() defaults
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+# webapp/ lives at the repo root, outside src/; bare `pytest` (as CI runs it) needs it on the path.
+pythonpath = ["."]

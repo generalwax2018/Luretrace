@@ -23,6 +23,7 @@ from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+from . import api as _api
 from . import store
 
 
@@ -40,6 +41,7 @@ def _build_cfg():
 
 BASE = Path(__file__).parent
 app = FastAPI(title="luretrace", docs_url=None, redoc_url=None)
+app.include_router(_api.router)
 app.mount("/static", StaticFiles(directory=str(BASE / "static")), name="static")
 templates = Jinja2Templates(directory=str(BASE / "templates"))
 templates.env.globals["app_name"] = "luretrace"
