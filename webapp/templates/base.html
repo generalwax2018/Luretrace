@@ -21,11 +21,13 @@
     <a class="app" href="/"><span class="app-icon">{{ icon('hook', 17, 2) }}</span><span class="app-name">{{ app_name }}</span><span class="app-sub">AiTM link forensics</span></a>
     <nav class="segmented" aria-label="Views">
       {{ navlink('/', 'Dashboard', none) }}
+      {{ navlink('/campaigns', 'Campaigns', '/campaigns') }}
+      {{ navlink('/effectiveness', 'Impact', '/effectiveness') }}
       {{ navlink('/scans', 'Scans', '/scans') }}
       {{ navlink('/submit', 'Submit', '/submit') }}
       {{ navlink('/sources', 'Sources', '/sources') }}
     </nav>
-    <div class="topbar-end"><span class="muted small">read-only console</span></div>
+    <div class="topbar-end"><span class="muted small">investigations</span></div>
   </div>
 </header>
 <div class="shell">

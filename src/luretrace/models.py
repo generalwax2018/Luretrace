@@ -54,5 +54,10 @@ class Verdict:
     rescan_of: str | None = None  # the earlier label when this run is a rescan
     actions: list[dict] = field(default_factory=list)  # response actions taken
 
+    gateway_verdict: str | None = None
+    source: str | None = None
+    recipients: list[str] = field(default_factory=list)
+    shadow_mode: bool = False
+
     def to_dict(self) -> dict:
         return asdict(self)

@@ -222,3 +222,12 @@ body.interstitial { display: grid; place-items: center; min-height: 100vh; paddi
 /* flow list on sources */
 .flow { margin: 0; padding-left: 18px; display: grid; gap: 7px; font-size: 13px; }
 ol.flow li { padding-left: 4px; }
+.case {padding:20px; overflow-wrap:anywhere; scroll-margin-top:100px}
+.case a:not(.btn) {color:var(--blue-text); text-decoration:underline}
+.case form,.observations {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr)); gap:14px; align-items:start; margin-top:16px}
+.case input,.case select,.case textarea {display:block; width:100%; padding:10px; background:var(--glass-strong); color:var(--label); border:1px solid var(--separator-strong); border-radius:9px; font:inherit; margin-top:5px}
+.case button {align-self:center; justify-self:start}
+.event {border-top:3px solid var(--separator-strong); border-radius:10px; padding:14px; background:var(--glass-soft)}
+.event.current {border-color:var(--blue); background:var(--blue-soft)}
+.event img {display:block; width:100%; max-height:180px; object-fit:contain; margin:10px auto}
+@media(max-width:850px){.topbar-inner .app-sub,.topbar-end{display:none}.topbar-inner .segmented{overflow-x:auto; min-width:0}}

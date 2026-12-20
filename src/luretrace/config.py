@@ -73,6 +73,7 @@ class Config:
     inbox_dir: str | None = None
     # Ingest connector for `luretrace ingest`: {kind: mimecast|datalake, ...connector settings}
     ingest: dict = field(default_factory=dict)
+    shadow_mode: bool = False
     # Actions
     webhook_url: str | None = None
     webhook_headers: dict = field(default_factory=dict)
@@ -91,6 +92,10 @@ class Config:
     # Opt-in honeytoken submitted ONLY to verdicts already labelled malicious.
     # You must own or be authorised to run this and comply with local law.
     honeytoken: dict = field(default_factory=dict)  # enabled, username, password
+
+    @property
+    def active_queue(self):
+        return str(self.rescan_queue) + ".shadow" if self.shadow_mode else self.rescan_queue
 
     @classmethod
     def load(cls, path: str | None) -> "Config":

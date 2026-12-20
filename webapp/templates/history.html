@@ -1,0 +1,30 @@
+<section class="card case">
+<h2>Investigation timeline</h2>
+<p class="muted small">Same unwrapped URL · oldest first · {{ events|length }} observations</p>
+{% if v.source %}<p>Gateway · {{ v.source }} · {{ v.gateway_verdict or "Unknown" }}</p>{% endif %}
+<div class="observations">
+{% for e in events %}{% set s=e.scan %}
+<article class="event {{ 'current' if s.id == scan_id }}">
+<a href="/scans/{{ s.id }}">{{ s.started_at|ftime }}</a>
+<h3>{{ s.label|capitalize }} · {{ s.score }} {{ '· incomplete' if not s.complete }}</h3>
+<div class="mono small">{{ s.final_url or 'No destination' }}</div>
+{% for change in e.changes %}<div class="small">{{ change }}</div>{% endfor %}
+{% if e.image %}<a href="/scans/{{ s.id }}/artifact/{{ e.image }}"><img loading="lazy" alt="Last page at {{ s.started_at }}" src="/scans/{{ s.id }}/artifact/{{ e.image }}"></a>{% endif %}
+{% if s.shadow %}<b>Shadow mode</b>{% endif %}
+{% for action in s.actions %}<div>{{ 'Planned' if action.planned else 'Recorded' }} · {{ action.action }}</div>{% endfor %}
+{% if s.finding %}<p>{{ choices[s.finding] }}</p>{% endif %}
+</article>{% endfor %}
+</div>
+</section>
+<section class="card case" id="review">
+<h2>Analyst review</h2>
+<form method="post" action="/scans/{{ scan_id }}/review">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Analyst<input name="analyst" required maxlength="100"></label>
+<label>Finding<select required name="finding"><option value="">Choose finding</option>
+{% for key,title in choices.items() %}<option value="{{ key }}">{{ title }}</option>{% endfor %}</select></label>
+<label>Justification<textarea name="note" maxlength="2000" required></textarea></label>
+<button class="btn">Save review</button>
+</form>
+{% for r in reviews %}<p><strong>{{ choices[r.finding] }}</strong> · {{ r.analyst }} · {{ r.stamp|ftime }} · scanner rated {{ r.verdict }}<br>{{ r.note }}</p>{% endfor %}
+</section>

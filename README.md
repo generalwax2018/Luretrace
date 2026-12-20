@@ -49,6 +49,38 @@ a product, so it stays vendor-neutral).
 - **Responds** (each opt-in, each recorded in the report): IOC files, a blocklist that never
   blocks shared platforms whole, a Graph purge from the recipients' mailboxes, and the honeytoken.
 
+## Investigations and shadow mode
+
+- Open a scan to compare successive observations of the exact unwrapped URL, inspect final
+  screenshots, save an analyst review or download a generated plain-text incident report.
+  Review history is append-only through the UI. Analyst names are self-reported. Put the
+  console behind authenticated access and restrict it to trusted reviewers.
+- **Campaigns** groups flagged or confirmed scans by exact URL, message ID, download SHA-256
+  or final hostname outside the shared-infrastructure list. Links are transitive and can
+  include repeat scans. These are investigation leads. Group IDs can change when groups merge.
+- **Impact** compares stored scans against upstream pass verdicts (allow, allowed, pass,
+  passed, clean, benign or safe). It counts scans, not unique deliveries or people. Connector
+  ingest keeps the first record per URL per run. Historical reports without gateway context
+  cannot contribute to the comparison. Reviews and recipient lists reflect available records.
+- Download labels from Impact for `luretrace eval labels.csv` in an isolated lab. This opens
+  those links again. The newest review per URL wins. Simulations and pending reviews are
+  excluded. False positives map to benign. Compare the overall summary with `completed_only`,
+  which excludes skipped, errored and unfinished scans.
+- Set `shadow_mode: true` in the **worker YAML** to record proposed response actions and
+  suppress IOC writes, blocklist changes, Graph purge, honeytoken submission and verdict
+  webhooks. Shadow reports are excluded from live gate decisions and bulk blocklist export.
+  The rescan queue uses a separate .shadow file. Use a dedicated inbox and test mailbox.
+  Scanning, connector reads and mailbox acknowledgement still run.
+- Separately set `LURETRACE_SHADOW_MODE=1` on a **monitoring gate** to return allow for
+  HTTP(S) checks, with the proposed decision in `would_action`. Never use this on a gate
+  expected to protect users. Invalid schemes remain blocked. The /go redirect always enforces
+  live policy. On the console this variable controls local scans only. Queued jobs use worker YAML.
+- Point console and monitoring gate at the same writable local SQLite file with
+  `LURETRACE_CASE_DB` (defaults to investigations.sqlite3 inside the scans directory).
+  Use a separate writable location when mounting reports read-only. Gate counts are daily
+  UTC totals without URLs. Protect this database, reports and exports as sensitive data.
+  New scan reports include recipient addresses. Keep live and evaluation evidence separate.
+
 ## Quick start
 
 ```bash

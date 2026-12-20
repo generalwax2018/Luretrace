@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Impact{% endblock %}
+{% block content %}
+<h1>Gateway effectiveness</h1>
+<p>Last {{ days }} UTC days · {% for d in [7,30,90] %}<a class="btn" href="?days={{ d }}">{{ d }} days</a> {% endfor %}</p>
+<section class="card case">
+<h2>{{ flagged|length }} flagged out of {{ passed }} gateway passes</h2>
+<p>{{ confirmed }} confirmed phishing · {{ benign }} reviewed benign · {{ incomplete }} incomplete scans</p>
+<p class="small muted">Counts are per scan. Unknown gateway verdicts are excluded. An incomplete scan can also have a review.</p>
+{% for r in flagged %}<p><a href="/scans/{{ r.id }}">{{ r.source }} · {{ r.gateway }} → {{ r.label }}</a> · {{ choices.get(r.finding,'Unreviewed') }} · {{ r.started_at|ftime }}<br>{{ r.url }}</p>{% endfor %}
+</section>
+<section class="card case"><h2>Shadow mode · {{ shadow }} worker scans</h2>
+<p>Proposed worker actions</p>
+{% for action,n in planned.items() %}<span class="pill neutral">{{ action }} · {{ n }}</span>{% else %}None recorded{% endfor %}
+<p>Proposed click decisions</p>
+{% for action,n in checks.items() %}<span class="pill neutral">{{ action }} · {{ n }}</span>{% else %}None recorded{% endfor %}
+</section>
+<section class="card case"><h2>Reviewed scans · all time</h2>
+<p>Latest review per URL determines evaluation labels. Pending reviews and simulations are excluded.</p>
+<a href="/labels.csv" class="btn">Download evaluation CSV</a>
+{% for r in reviewed %}<p><a href="/scans/{{ r.id }}">{{ choices[r.finding] }}</a> · {{ r.url }}</p>{% endfor %}
+</section>
+{% endblock %}

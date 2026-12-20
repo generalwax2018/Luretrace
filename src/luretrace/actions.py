@@ -129,6 +129,8 @@ def verdicts_from_reports(scans_dir: str) -> list[Verdict]:
     for report in sorted(Path(scans_dir).glob("*/report.json")):
         try:
             d = json.loads(report.read_text(encoding="utf-8"))
+            if d.get("shadow_mode"):
+                continue
             hop_fields = set(Hop.__dataclass_fields__)
             sig_fields = set(Signal.__dataclass_fields__)
             v_fields = set(Verdict.__dataclass_fields__)

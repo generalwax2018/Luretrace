@@ -88,7 +88,8 @@ class VerdictCache:
     rate-limited, so a flood of unknown links cannot turn every click into a full disk scan.
     """
 
-    def __init__(self, ttl_s: int = 5, miss_refresh_s: float = 1.0):
+    def __init__(self, ttl_s: int = 5, miss_refresh_s: float = 1.0, include_shadow: bool = False):
+        self.include_shadow = include_shadow
         self.ttl_s = ttl_s
         self.miss_refresh_s = miss_refresh_s
         self._index = store.IncrementalIndex()
@@ -101,6 +102,8 @@ class VerdictCache:
         if (now - self._loaded) < wait:
             return
         for row in self._index.new_rows():
+            if row.get("shadow") and not self.include_shadow:
+                continue
             for key in {row["url"], _without_fragment(row["url"])}:
                 current = self._by_url.get(key)
                 if current is None or row["started_at"] >= current["started_at"]:

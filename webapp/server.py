@@ -10,8 +10,10 @@ Env:  LURETRACE_SCANS          path to the scans directory (default ./scans)
 """
 from __future__ import annotations
 
+import csv
 import hashlib
 import hmac
+import io
 import os
 import re
 import secrets
@@ -23,6 +25,7 @@ from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+from . import investigations as inv
 from . import store
 
 
@@ -30,6 +33,7 @@ def _build_cfg():
     """A Config for on-demand scans from the console, driven by the same env the console reads."""
     from luretrace.config import Config
     return Config(
+        shadow_mode=os.getenv("LURETRACE_SHADOW_MODE") == "1",
         output_dir=str(store.scans_dir()),
         proxy=os.environ.get("LURETRACE_PROXY"),
         allowlist_domains=[d for d in os.environ.get("LURETRACE_ALLOWLIST", "").split(",") if d],
@@ -65,6 +69,7 @@ _SECURITY_HEADERS = {
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
     response = await call_next(request)
+    response.headers.setdefault("Cache-Control", "no-store")
     for key, value in _SECURITY_HEADERS.items():
         response.headers.setdefault(key, value)
     return response
@@ -123,7 +128,75 @@ def scan_detail(request: Request, scan_id: str):
     d = store.scans_dir() / scan_id
     if d.is_dir():
         artifacts = {p.name for p in d.iterdir() if _ARTIFACT.match(p.name)}
-    return render(request, "scan_detail.html", v=verdict, scan_id=scan_id, artifacts=artifacts)
+    events, campaign = context_for(scan_id, verdict)
+    return render(request, "scan_detail.html", v=verdict, scan_id=scan_id, artifacts=artifacts,
+                  csrf=csrf_token(), choices=inv.CHOICES, events=events, campaign=campaign,
+                  reviews=next((e["scan"]["reviews"] for e in events if e["scan"]["id"] == scan_id), []))
+
+
+def context_for(scan_id, verdict):
+    rows = inv.index()
+    campaign = next((c for c in inv.campaigns(rows)
+                     if any(s["id"] == scan_id for s in c["scans"])), None)
+    return inv.timeline(rows, verdict["url"]), campaign
+
+
+@app.post("/scans/{scan_id}/review")
+def add_review(request: Request, scan_id: str, csrf: str = Form(""), analyst: str = Form(...),
+               finding: str = Form(...), note: str = Form(...)):
+    if not _same_origin(request) or not hmac.compare_digest(csrf.encode(), csrf_token().encode()):
+        return PlainTextResponse("Invalid form token", status_code=403)
+    v = store.load_scan(scan_id)
+    if not v:
+        return PlainTextResponse("Scan not found", status_code=404)
+    if (finding not in inv.CHOICES or not 1 <= len(analyst.strip()) <= 100
+            or not 1 <= len(note.strip()) <= 2000):
+        return PlainTextResponse("Invalid review", status_code=422)
+    inv.review(scan_id, analyst.strip(), finding, note.strip(), v["label"])
+    return RedirectResponse(f"/scans/{scan_id}#review", status_code=303)
+
+
+@app.get("/campaigns")
+def campaigns(request: Request):
+    return render(request, "campaigns.html", groups=inv.campaigns(inv.index()), choices=inv.CHOICES)
+
+
+@app.get("/effectiveness")
+def effectiveness(request: Request, days: int = 30):
+    days = max(1, min(days, 365))
+    rows = inv.index()
+    return render(request, "effectiveness.html", days=days, choices=inv.CHOICES,
+                  reviewed=[r for r in rows if r["finding"]], **inv.effectiveness(rows, days))
+
+
+@app.get("/labels.csv")
+def export_labels():
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(["url", "label"])
+    seen = set()
+    reviewed = sorted((r for r in inv.index() if r["finding"]),
+                      key=lambda r: r["reviews"][0]["stamp"], reverse=True)
+    for r in reviewed:
+        url = r["url"]
+        if url in seen or not url.lower().startswith(("http://", "https://")):
+            continue
+        seen.add(url)
+        if r["finding"] in inv.LABELS:
+            writer.writerow([url, inv.LABELS[r["finding"]]])
+    return PlainTextResponse(out.getvalue(), media_type="text/csv",
+                             headers={"Content-Disposition": "attachment; filename=labels.csv",
+                                      "Cache-Control": "no-store"})
+
+
+@app.get("/scans/{scan_id}/incident.txt")
+def incident(scan_id: str):
+    v = store.load_scan(scan_id)
+    if not v:
+        return PlainTextResponse("Scan not found", status_code=404)
+    body = inv.incident(scan_id, v, *context_for(scan_id, v))
+    return PlainTextResponse(body, headers={"Content-Disposition": f"attachment; filename={scan_id}.txt",
+                                            "Cache-Control": "no-store"})
 
 
 @app.get("/sources", response_class=HTMLResponse)

@@ -79,7 +79,10 @@ async def run(labels_path: str, cfg, out: str | None = None, flag_at: str = "sus
                         "complete": False, "signals": [], "error": str(exc).splitlines()[0]}
 
     results = list(await asyncio.gather(*(one(u, b) for u, b in rows)))
-    report = {"summary": score(results, flag_at), "results": results}
+    summary = score(results, flag_at)
+    completed = [r for r in results if r["complete"] and r["label"] not in {"skipped", "error"}]
+    summary["completed_only"] = score(completed, flag_at)
+    report = {"summary": summary, "results": results}
     if out:
         Path(out).write_text(json.dumps(report, indent=2), encoding="utf-8")
     return report

@@ -40,7 +40,7 @@ def _print(verdict: Verdict, as_json: bool) -> None:
 
 def _rescan(cfg, as_json: bool) -> int:
     from .rescan import RescanQueue
-    queue = RescanQueue(cfg.rescan_queue)
+    queue = RescanQueue(cfg.active_queue)
     due = queue.due()
     if not due:
         print("[luretrace] nothing due to rescan")
@@ -98,6 +98,7 @@ def _ingest(cfg, as_json: bool) -> list[Verdict]:
         seen.add(item.url)
         v = asyncio.run(scan_url(item.url, cfg, item.message_id,
                                  recipients=[item.recipient] if item.recipient else (),
+                                 source=item.source, gateway_verdict=item.gateway_verdict,
                                  rescan=cfg.rescan_auto))
         if item.gateway_verdict and v.label in ("suspicious", "malicious"):
             print(f"[luretrace] {item.source} said '{item.gateway_verdict}', "
@@ -175,6 +176,9 @@ def main(argv=None) -> int:
     if args.cmd == "rescan":
         return _rescan(cfg, args.json)
     if args.cmd == "blocklist":
+        if cfg.shadow_mode:
+            print("Blocklist export disabled in shadow mode")
+            return 1
         from .actions import verdicts_from_reports, write_blocklist
         n = write_blocklist(verdicts_from_reports(cfg.output_dir), args.out, cfg.allowlist_domains)
         print(f"[luretrace] wrote {n} domain(s) to {args.out}")

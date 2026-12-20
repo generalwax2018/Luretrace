@@ -17,6 +17,8 @@ Endpoints:
 """
 from __future__ import annotations
 
+import asyncio
+import os
 from pathlib import Path
 from urllib.parse import quote
 
@@ -25,7 +27,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from .gate_core import Policy, decide
+from .gate_core import Policy, VerdictCache, decide
 
 BASE = Path(__file__).parent
 gate_app = FastAPI(title="luretrace gate", docs_url=None, redoc_url=None)
@@ -34,6 +36,7 @@ templates = Jinja2Templates(directory=str(BASE / "templates"))
 templates.env.globals["app_name"] = "luretrace"
 
 POLICY = Policy.from_env()
+_shadow_cache = VerdictCache(include_shadow=True)
 
 
 @gate_app.middleware("http")
@@ -57,7 +60,13 @@ async def check(request: Request):
     if not url:
         return JSONResponse({"action": "block", "reason": "no_url"}, status_code=400)
     headers = body.get("headers")
-    d = decide(url, POLICY, headers=headers if isinstance(headers, dict) else None)
+    shadow = os.getenv("LURETRACE_SHADOW_MODE") == "1"
+    d = decide(url, POLICY, headers=headers if isinstance(headers, dict) else None,
+               cache=_shadow_cache if shadow else None)
+    if shadow and d.reason != "unsupported_scheme":
+        from .investigations import log_check
+        await asyncio.to_thread(log_check, d.action)
+        return {**d.to_dict(), "action": "allow", "would_action": d.action, "shadow": True}
     return d.to_dict()
 
 

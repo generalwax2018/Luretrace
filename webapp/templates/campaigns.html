@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Campaigns{% endblock %}
+{% block content %}
+<h1>Possible campaigns</h1>
+<p class="lede">Flagged or confirmed scans linked by a shared URL, message ID, download hash or destination host. Related scans may include repeat observations.</p>
+{% for c in groups %}
+<section class="card case" id="c{{ c.code }}">
+<h2>LT-{{ c.code }} · {{ c.scans|length }} scans</h2>
+<p>{{ c.scans[-1].started_at|ftime }} → {{ c.scans[0].started_at|ftime }}</p>
+<p>{{ c.urls }} distinct URLs · {{ c.messages }} known messages · {{ c.recipients|length }} known recipients</p>
+{% for key in c.evidence %}<div class="mono small">{{ key }}</div>{% endfor %}
+{% if c.recipients %}<details><summary>Recipients</summary>{{ c.recipients|join(', ') }}</details>{% endif %}
+{% for s in c.scans %}<p><a href="/scans/{{ s.id }}">{{ s.started_at|ftime }} · {{ s.label }}</a> {{ choices.get(s.finding,'') }}<br>{{ s.url }}
+{% for a in s.actions %}<br>{{ 'Planned' if a.planned else 'Recorded' }} · {{ a.action }}{% endfor %}</p>{% endfor %}
+</section>
+{% else %}<p>No linked scans yet.</p>{% endfor %}
+{% endblock %}

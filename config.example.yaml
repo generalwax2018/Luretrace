@@ -1,4 +1,5 @@
 # luretrace configuration. Copy to config.yaml and edit. Keep secrets out of git.
+shadow_mode: false  # record proposed worker actions without executing them
 output_dir: ./scans
 
 # Any string value can reference the environment: ${VAR} or ${VAR:-default}.

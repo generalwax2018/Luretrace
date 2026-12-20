@@ -26,7 +26,8 @@ RANK = {"skipped": 0, "clean": 0, "suspicious": 1, "malicious": 2}
 
 async def scan_url(original: str, cfg: Config, message_id: str | None = None,
                    origin: str = "body", recipients=(), rescan: bool = False,
-                   rescan_of: str | None = None) -> Verdict:
+                   rescan_of: str | None = None, source: str | None = None,
+                   gateway_verdict: str | None = None) -> Verdict:
     """Detonate one link and act on the verdict.
 
     origin:    where the link was found ("body", "attachment:<name>", "qr:<name>").
@@ -38,8 +39,20 @@ async def scan_url(original: str, cfg: Config, message_id: str | None = None,
     verdict = Verdict(
         url=url, original_url=original, label="skipped", score=0, complete=True,
         started_at=started.isoformat(), message_id=message_id, origin=origin,
-        rescan_of=rescan_of,
+        rescan_of=rescan_of, source=source, gateway_verdict=gateway_verdict,
+        recipients=list(recipients), shadow_mode=cfg.shadow_mode,
     )
+    digest = hashlib.sha1(url.encode()).hexdigest()[:8]
+    outdir = Path(cfg.output_dir) / f"{started:%Y%m%dT%H%M%S}-{digest}-{secrets.token_hex(2)}"
+
+    def save():
+        outdir.mkdir(parents=True, exist_ok=True)
+        verdict.artifacts_dir = str(outdir)
+        report = outdir / "report.json"
+        tmp = report.with_suffix(".tmp")
+        tmp.write_text(json.dumps(verdict.to_dict(), indent=2), encoding="utf-8")
+        tmp.replace(report)
+
     if in_domains(url, cfg.allowlist_domains):
         return verdict
     # Intranet and other non-public links are not detonated: the worker must not reach them.
@@ -53,17 +66,15 @@ async def scan_url(original: str, cfg: Config, message_id: str | None = None,
                                       "unverified, queued for rescan")]
             if rescan and cfg.rescan_offsets_minutes:
                 from .rescan import RescanQueue
-                RescanQueue(cfg.rescan_queue).add(url, cfg.rescan_offsets_minutes, message_id,
+                RescanQueue(cfg.active_queue).add(url, cfg.rescan_offsets_minutes, message_id,
                                                   "suspicious", origin=origin)
+            save()
             if verdict.label in cfg.notify_on and rescan_of is None:
                 await notify(verdict, cfg)
             return verdict
         verdict.signals = [Signal("not_public", 0, "Link target is not a public address; not detonated")]
         return verdict
 
-    digest = hashlib.sha1(url.encode()).hexdigest()[:8]
-    scan_id = f"{started:%Y%m%dT%H%M%S}-{digest}-{secrets.token_hex(2)}"  # unique per run
-    outdir = Path(cfg.output_dir) / scan_id
     hops, complete = await detonate(url, cfg, outdir)
     signals = evaluate(hops, complete, cfg.trusted_login_domains, recipients, origin)
     skip = [*cfg.allowlist_domains, *cfg.trusted_login_domains]
@@ -75,10 +86,10 @@ async def scan_url(original: str, cfg: Config, message_id: str | None = None,
     verdict.artifacts_dir = str(outdir)
 
     await respond(verdict, cfg, recipients)
-    (outdir / "report.json").write_text(json.dumps(verdict.to_dict(), indent=2), encoding="utf-8")
+    save()
     if rescan and cfg.rescan_offsets_minutes and verdict.label in ("clean", "suspicious"):
         from .rescan import RescanQueue
-        RescanQueue(cfg.rescan_queue).add(url, cfg.rescan_offsets_minutes, message_id,
+        RescanQueue(cfg.active_queue).add(url, cfg.rescan_offsets_minutes, message_id,
                                           verdict.label, origin=origin)
     if rescan_of is not None or verdict.label in cfg.notify_on:
         if rescan_of is None or RANK[verdict.label] > RANK.get(rescan_of, 0):
@@ -88,6 +99,18 @@ async def scan_url(original: str, cfg: Config, message_id: str | None = None,
 
 async def respond(verdict: Verdict, cfg: Config, recipients=()) -> None:
     """Automatic response actions. Each is opt-in and recorded on the verdict."""
+    if cfg.shadow_mode:
+        verdict.shadow_mode = True
+        bad = verdict.label == "malicious"
+        planned = {
+            "ioc_export": cfg.ioc_dir and verdict.label in ("suspicious", "malicious"),
+            "blocklist": bad and cfg.blocklist_path,
+            "graph_purge": bad and cfg.purge_on_malicious and cfg.graph and verdict.message_id,
+            "honeytoken": bad and cfg.honeytoken.get("enabled"),
+        }
+        verdict.actions.extend({"action": name, "planned": True}
+                               for name, enabled in planned.items() if enabled)
+        return
     if verdict.label in ("suspicious", "malicious") and cfg.ioc_dir:
         from .actions import write_iocs
         path = write_iocs(verdict, cfg.ioc_dir, cfg.allowlist_domains)
@@ -148,7 +171,7 @@ def sign(body: bytes, secret: str) -> str:
 
 async def notify(verdict: Verdict, cfg: Config) -> bool:
     """POST the verdict to the webhook. Signed when webhook_secret is set; retried on failure."""
-    if not cfg.webhook_url:
+    if cfg.shadow_mode or not cfg.webhook_url:
         return False
     payload = {
         "source": "luretrace",

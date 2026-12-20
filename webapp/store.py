@@ -42,6 +42,14 @@ def _row(report: Path) -> dict | None:
         final = h.get("final_url") or h.get("requested_url") or final
     return {
         "id": _scan_id(report),
+        "source": v.get("source"),
+        "gateway": v.get("gateway_verdict"),
+        "recipients": v.get("recipients", []),
+        "shadow": v.get("shadow_mode", False),
+        "actions": v.get("actions", []),
+        "names": sorted({s["name"] for s in v.get("signals", []) if s.get("name")}),
+        "hashes": [d["sha256"] for h in hops for d in h.get("downloads", []) if d.get("sha256")],
+        "shot": hops[-1].get("index") if hops else None,
         "label": v.get("label", "skipped"),
         "score": v.get("score", 0),
         "complete": v.get("complete", True),
@@ -106,7 +114,7 @@ def load_scan(scan_id: str) -> dict | None:
     if not report.is_file():
         return None
     try:
-        return json.loads(report.read_text())
+        return json.loads(report.read_text(encoding="utf-8"))
     except Exception:
         return None
 

@@ -290,6 +290,7 @@ def test_eval_scores_against_labels(fake_worker, tmp_path, capsys):
     assert cli.main(["-c", str(cfgfile), "eval", str(labels), "--out", str(out)]) == 0
     summary = json.loads(out.read_text())["summary"]
     assert (summary["tp"], summary["fp"], summary["tn"], summary["fn"]) == (1, 0, 1, 1)
+    assert summary["completed_only"]["total"] == 3
     assert summary["precision"] == 1.0 and summary["recall"] == 0.5
 
 
