@@ -1,0 +1,18 @@
+url,label,note
+https://login.microsoftonline.com/,benign,Microsoft Entra sign-in
+https://login.live.com/,benign,Microsoft consumer sign-in
+https://accounts.google.com/,benign,Google sign-in
+https://www.dropbox.com/login,benign,Dropbox login with SSO buttons
+https://github.com/login,benign,GitHub login
+https://slack.com/signin,benign,Slack sign-in with SSO buttons
+https://zoom.us/signin,benign,Zoom sign-in
+https://www.linkedin.com/login,benign,LinkedIn login
+https://id.atlassian.com/login,benign,Atlassian login
+https://app.box.com/login,benign,Box login
+https://www.notion.so/login,benign,Notion login
+https://developer.okta.com/login/,benign,Okta developer login
+https://account.docusign.com/,benign,DocuSign account login
+https://www.paypal.com/signin,benign,PayPal sign-in
+https://www.amazon.com/ap/signin,benign,Amazon sign-in (may show a bot check)
+https://example.com/,benign,Plain static page
+https://www.wikipedia.org/,benign,Plain content site

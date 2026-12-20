@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 
 from .chain import is_file_share
-from .domains import in_domains, registrable
+from .domains import host_of, in_domains, registrable
 from .models import Hop, Signal
 
 # Brand-impersonation model.
@@ -158,6 +158,7 @@ def _page_source(hop: Hop) -> str:
 def brand_evidence(hop: Hop, source: str | None = None) -> dict[str, dict]:
     """Per-brand evidence for one page: {"Microsoft": {"points", "strength", "why"}, ...}."""
     title = hop.title or ""
+    frame_title = getattr(hop, "frame_title", "") or ""
     body = _strip_sso_buttons(hop.text_excerpt or "")
     source = _page_source(hop) if source is None else source
     out: dict[str, dict] = {}
@@ -171,7 +172,7 @@ def brand_evidence(hop: Hop, source: str | None = None) -> dict[str, dict]:
                           "why": ["sign-in page source (AiTM proxy or copy)"]}
             continue
         points, anchored = 0, False
-        if any(re.search(t, title, re.I) for t in spec["titles"]):
+        if any(re.search(t, candidate, re.I) for t in spec["titles"] for candidate in (title, frame_title)):
             points, anchored = 2, True
             why.append("title")
         flow = sum(1 for p in spec["phrases"] if re.search(p, body, re.I))
@@ -253,6 +254,101 @@ def _url_identity_signals(hops: list[Hop], recipients) -> list[Signal]:
     return []
 
 
+# --- Credential-page host signals -------------------------------------------------------------
+# Cheap, offline evidence about WHERE a credential form is served. Each is weak alone (a startup
+# can host a real login on vercel.app), so they stay under the suspicious threshold individually
+# and push a chain over it only together with other signals.
+FREE_HOSTING = (
+    "workers.dev", "pages.dev", "r2.dev", "web.app", "firebaseapp.com", "netlify.app", "vercel.app",
+    "github.io", "gitlab.io", "glitch.me", "herokuapp.com", "onrender.com", "replit.app",
+    "ngrok-free.app", "ngrok.io", "trycloudflare.com", "blogspot.com", "weebly.com",
+    "wixsite.com", "godaddysites.com", "square.site", "framer.app", "webflow.io", "ipfs.io",
+    "storage.googleapis.com", "s3.amazonaws.com", "blob.core.windows.net",
+)
+RISKY_TLDS = {
+    "top", "xyz", "click", "icu", "shop", "cfd", "sbs", "rest", "support", "zip", "mov", "cyou",
+    "monster", "buzz", "gq", "tk", "ml", "ga", "cf", "work", "country", "stream",
+}
+_IP_HOST = re.compile(r"^(?:\d{1,3}\.){3}\d{1,3}$|^\[?[0-9a-f:]+:[0-9a-f:]+\]?$", re.I)
+_DIGIT_FOLD = str.maketrans({"0": "o", "1": "l", "3": "e", "5": "s"})
+
+
+def _collapse(text: str) -> str:
+    return re.sub(r"(.)\1+", r"\1", text)
+
+
+def _edit_distance_one(a: str, b: str) -> bool:
+    if abs(len(a) - len(b)) > 1 or a == b:
+        return False
+    i = j = diff = 0
+    while i < len(a) and j < len(b):
+        if a[i] == b[j]:
+            i += 1
+            j += 1
+            continue
+        diff += 1
+        if diff > 1:
+            return False
+        if len(a) > len(b):
+            i += 1
+        elif len(a) < len(b):
+            j += 1
+        else:
+            i += 1
+            j += 1
+    return diff + (len(a) - i) + (len(b) - j) <= 1
+
+
+def brand_lookalike_domain(url: str) -> tuple[str, str] | None:
+    """(brand, kind) when the registrable label of a non-official host imitates a brand.
+
+    kind is "contains" (microsoft-login.com), "homoglyph" (micros0ft.com) or "typosquat"
+    (gooogle.com, microsft.com). Short brand names only match exactly, because one letter turns
+    them into ordinary words (okta/octa), and domains the brand really owns never match.
+    """
+    reg = registrable(url)
+    label = reg.split(".")[0] if reg else ""
+    if not label or "." not in reg:
+        return None
+    parts = {label, label.replace("-", ""), *[p for p in label.split("-") if p]}
+    for brand, spec in BRANDS.items():
+        if in_domains(url, spec["legit"]):
+            continue
+        token = brand.lower()
+        for part in parts:
+            folded = part.translate(_DIGIT_FOLD)
+            if part == token:
+                return brand, "contains"
+            if folded == token:
+                return brand, "homoglyph"
+            if len(token) >= 7 and _edit_distance_one(folded, token):
+                return brand, "typosquat"
+            if len(token) == 6 and folded != token and _collapse(folded) == _collapse(token):
+                return brand, "typosquat"
+    return None
+
+
+def _host_signals(hop: Hop, url: str) -> list[Signal]:
+    out: list[Signal] = []
+    host = host_of(url)
+    if _IP_HOST.match(host):
+        out.append(Signal("credential_page_on_ip", 25,
+                          f"Credential form served from a bare IP address ({host})", hop.index))
+        return out
+    look = brand_lookalike_domain(url)
+    if look:
+        out.append(Signal("brand_lookalike_domain", 30,
+                          f"Credential form on {registrable(url)}, a {look[1]} of {look[0]}", hop.index))
+    if any(host == d or host.endswith("." + d) for d in FREE_HOSTING):
+        out.append(Signal("credential_page_on_free_hosting", 15,
+                          f"Credential form on a free or tunnelling host ({registrable(url)})", hop.index))
+    tld = host.rsplit(".", 1)[-1]
+    if tld in RISKY_TLDS:
+        out.append(Signal("credential_page_risky_tld", 10,
+                          f"Credential form on a high-abuse TLD (.{tld})", hop.index))
+    return out
+
+
 def evaluate(hops: list[Hop], complete: bool, trusted_login_domains=(), recipients=(),
              origin: str = "body") -> list[Signal]:
     signals: list[Signal] = _origin_signals(origin)
@@ -265,7 +361,7 @@ def evaluate(hops: list[Hop], complete: bool, trusted_login_domains=(), recipien
 
     for hop in hops:
         has_creds = hop.has_password_field or hop.has_email_field
-        url = hop.final_url or hop.requested_url
+        url = getattr(hop, "credential_frame_url", "") or hop.final_url or hop.requested_url
         if has_creds and not in_domains(url, trusted_login_domains):
             brand = detect_brand(hop)
             if brand and not in_domains(url, BRANDS[brand[0]]["legit"]):
@@ -282,6 +378,7 @@ def evaluate(hops: list[Hop], complete: bool, trusted_login_domains=(), recipien
                     "credential_form_after_hop", 30,
                     f"Password form on {registrable(url)} reached by following a link", hop.index,
                 ))
+            signals += _host_signals(hop, url)
             for action in hop.form_actions:
                 if action.startswith("http") and registrable(action) != registrable(url):
                     signals.append(Signal(

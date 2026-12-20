@@ -27,7 +27,24 @@ RANK = {"skipped": 0, "clean": 0, "suspicious": 1, "malicious": 2}
 async def scan_url(original: str, cfg: Config, message_id: str | None = None,
                    origin: str = "body", recipients=(), rescan: bool = False,
                    rescan_of: str | None = None, source: str | None = None,
-                   gateway_verdict: str | None = None) -> Verdict:
+                   gateway_verdict: str | None = None, job_id: str | None = None,
+                   context: dict | None = None) -> Verdict:
+    """Detonate one link and act on the verdict. When job_id is set the result is also
+    recorded under <output_dir>/_jobs/<job_id>.json, whichever way the scan ends, so an API
+    caller can always read an answer for the job it queued."""
+    verdict = await _scan_url(original, cfg, message_id, origin, recipients, rescan, rescan_of,
+                              source, gateway_verdict, job_id, context)
+    if job_id:
+        from .jobs import record_done
+        record_done(cfg.output_dir, verdict)
+    return verdict
+
+
+async def _scan_url(original: str, cfg: Config, message_id: str | None,
+                    origin: str, recipients, rescan: bool,
+                    rescan_of: str | None, source: str | None,
+                    gateway_verdict: str | None, job_id: str | None,
+                    context: dict | None) -> Verdict:
     """Detonate one link and act on the verdict.
 
     origin:    where the link was found ("body", "attachment:<name>", "qr:<name>").
@@ -41,6 +58,7 @@ async def scan_url(original: str, cfg: Config, message_id: str | None = None,
         started_at=started.isoformat(), message_id=message_id, origin=origin,
         rescan_of=rescan_of, source=source, gateway_verdict=gateway_verdict,
         recipients=list(recipients), shadow_mode=cfg.shadow_mode,
+        job_id=job_id, context=dict(context or {}),
     )
     digest = hashlib.sha1(url.encode()).hexdigest()[:8]
     outdir = Path(cfg.output_dir) / f"{started:%Y%m%dT%H%M%S}-{digest}-{secrets.token_hex(2)}"

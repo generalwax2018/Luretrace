@@ -22,6 +22,10 @@ class Hop:
     # from a "Sign in with Google" widget, which loads from the same host but other paths)
     idp_requests: list[str] = field(default_factory=list)
     blocked_requests: list[str] = field(default_factory=list)
+    # When the credential fields sit in a child frame (an embedded "document viewer"), the
+    # frame's own address and title: that, not the wrapper page, is the sign-in page.
+    credential_frame_url: str = ""
+    frame_title: str = ""
     text_excerpt: str = ""
     captcha: str | None = None
     downloads: list[dict] = field(default_factory=list)
@@ -53,6 +57,8 @@ class Verdict:
     origin: str = "body"  # body | attachment:<name> | qr:<name>
     rescan_of: str | None = None  # the earlier label when this run is a rescan
     actions: list[dict] = field(default_factory=list)  # response actions taken
+    job_id: str | None = None  # id of the API / inbox job that asked for this scan
+    context: dict = field(default_factory=dict)  # caller's correlation data, echoed back verbatim
 
     gateway_verdict: str | None = None
     source: str | None = None
