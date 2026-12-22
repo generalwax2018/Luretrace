@@ -219,8 +219,9 @@ async def detonate(url: str, cfg: Config, outdir: Path) -> tuple[list[Hop], bool
                         current, link_text, preloaded = page.url, clicked, True
                         seen.add(current)
                         continue
-                # A challenge page with nowhere to go means we were stopped, not finished.
-                complete = hop.captcha is None
+                # A challenge or HTTP error page with nowhere to go means we were stopped, not
+                # finished: kits answer scanners with 403/404 while serving the victim.
+                complete = hop.captcha is None and (hop.status or 0) < 400
                 break
         finally:
             await context.close()  # flushes the HAR

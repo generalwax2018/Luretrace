@@ -7,7 +7,7 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
-from .domains import in_domains, registrable
+from .domains import TENANT_PLATFORMS, in_domains, registrable, site_of
 from .models import Verdict
 
 
@@ -29,7 +29,7 @@ def export_iocs(verdict: Verdict, allowlist=()) -> dict:
     phish_host = None
     for hop in verdict.hops:
         if hop.has_password_field or hop.has_email_field:
-            phish_host = registrable(hop.final_url or hop.requested_url)
+            phish_host = site_of(hop.final_url or hop.requested_url)
     return {
         "label": verdict.label,
         "score": verdict.score,
@@ -45,9 +45,9 @@ def export_iocs(verdict: Verdict, allowlist=()) -> dict:
 def _shared_infrastructure() -> set[str]:
     """Domains many unrelated parties serve from: never block the whole registrable domain."""
     from .chain import BORING_DOMAINS, FILE_SHARE_DOMAINS
-    from .signals import BRANDS
+    from .signals import BRANDS, FREE_HOSTING
 
-    shared = set(FILE_SHARE_DOMAINS) | set(BORING_DOMAINS)
+    shared = set(FILE_SHARE_DOMAINS) | set(BORING_DOMAINS) | set(FREE_HOSTING) | TENANT_PLATFORMS
     for spec in BRANDS.values():
         shared |= spec["legit"]
     return shared

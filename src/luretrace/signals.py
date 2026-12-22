@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 
 from .chain import is_file_share
-from .domains import host_of, in_domains, registrable
+from .domains import host_of, in_domains, registrable, site_of
 from .models import Hop, Signal
 
 # Brand-impersonation model.
@@ -85,6 +85,14 @@ BRANDS = {
         "phrases": [r"\bshared (?:a )?(?:file|folder) with you\b.{0,80}\bdropbox\b"],
         "names": [r"\bdropbox\b"],
     },
+}
+
+# Hosts inside a brand's own domains where anyone can publish a page. The brand's sign-in is never
+# served from them, so a brand login found here is an impersonation. docs.google.com is left out:
+# Google Forms collects email addresses and mentions the visitor's Google Account.
+USER_CONTENT_HOSTS = {
+    "blob.core.windows.net", "web.core.windows.net", "cloudapp.azure.com",
+    "sites.google.com", "script.google.com", "googleusercontent.com", "dropboxusercontent.com",
 }
 
 # Every host whose request paths the worker records (for the path rules above).
@@ -200,6 +208,21 @@ def detect_brand(hop: Hop, source: str | None = None) -> tuple[str, str] | None:
     return brand, evidence[brand]["strength"]
 
 
+def _brand_serves_page(brand: str, hop: Hop, url: str) -> bool:
+    """True when the page is the brand's own, not a customer's page on the brand's hosting."""
+    spec = BRANDS[brand]
+    if not in_domains(url, spec["legit"]):
+        return False
+    if in_domains(url, {"sharepoint.com"}):
+        # Real guest and password-protected sharing links ask for an email or password here and
+        # may load Microsoft's sign-in assets, so only a copy of the sign-in page itself counts.
+        source = _page_source(hop)
+        copied = (any(re.search(spec["titles"][0], t or "", re.I) for t in (hop.title, hop.frame_title))
+                  or any(re.search(m, source, re.S) for m in spec["markers"]))
+        return not copied
+    return not in_domains(url, USER_CONTENT_HOSTS)
+
+
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _B64_TOKEN = re.compile(r"[A-Za-z0-9+/_-]{12,}={0,2}")
 
@@ -263,7 +286,7 @@ FREE_HOSTING = (
     "github.io", "gitlab.io", "glitch.me", "herokuapp.com", "onrender.com", "replit.app",
     "ngrok-free.app", "ngrok.io", "trycloudflare.com", "blogspot.com", "weebly.com",
     "wixsite.com", "godaddysites.com", "square.site", "framer.app", "webflow.io", "ipfs.io",
-    "storage.googleapis.com", "s3.amazonaws.com", "blob.core.windows.net",
+    "storage.googleapis.com", "s3.amazonaws.com", "blob.core.windows.net", "web.core.windows.net",
 )
 RISKY_TLDS = {
     "top", "xyz", "click", "icu", "shop", "cfd", "sbs", "rest", "support", "zip", "mov", "cyou",
@@ -341,7 +364,7 @@ def _host_signals(hop: Hop, url: str) -> list[Signal]:
                           f"Credential form on {registrable(url)}, a {look[1]} of {look[0]}", hop.index))
     if any(host == d or host.endswith("." + d) for d in FREE_HOSTING):
         out.append(Signal("credential_page_on_free_hosting", 15,
-                          f"Credential form on a free or tunnelling host ({registrable(url)})", hop.index))
+                          f"Credential form on a free or tunnelling host ({site_of(url)})", hop.index))
     tld = host.rsplit(".", 1)[-1]
     if tld in RISKY_TLDS:
         out.append(Signal("credential_page_risky_tld", 10,
@@ -364,14 +387,14 @@ def evaluate(hops: list[Hop], complete: bool, trusted_login_domains=(), recipien
         url = getattr(hop, "credential_frame_url", "") or hop.final_url or hop.requested_url
         if has_creds and not in_domains(url, trusted_login_domains):
             brand = detect_brand(hop)
-            if brand and not in_domains(url, BRANDS[brand[0]]["legit"]):
+            if brand and not _brand_serves_page(brand[0], hop, url):
                 name, strength = brand
                 score = 80 if strength == "resource" else 60
                 if not hop.has_password_field:
                     score -= 15  # email-only first step: common in AiTM kits, but weaker evidence
                 signals.append(Signal(
                     "brand_login_off_domain", score,
-                    f"{name} sign-in page served from {registrable(url)} ({strength} match)", hop.index,
+                    f"{name} sign-in page served from {site_of(url)} ({strength} match)", hop.index,
                 ))
             elif not brand and hop.has_password_field and hop.index > 0:
                 signals.append(Signal(
@@ -402,10 +425,10 @@ def evaluate(hops: list[Hop], complete: bool, trusted_login_domains=(), recipien
     creds_at_end = last.has_password_field or last.has_email_field
     if started_on_share and len(hops) > 1 and creds_at_end:
         end = last.final_url or last.requested_url
-        if registrable(end) != registrable(first.final_url or first.requested_url):
+        if site_of(end) != site_of(first.final_url or first.requested_url):
             signals.append(Signal(
                 "fileshare_lure_to_login", 20,
-                f"File-share link led to a credential form on {registrable(end)}", last.index,
+                f"File-share link led to a credential form on {site_of(end)}", last.index,
             ))
 
     redirect_count = sum(len(h.redirects) for h in hops)
@@ -413,9 +436,10 @@ def evaluate(hops: list[Hop], complete: bool, trusted_login_domains=(), recipien
         signals.append(Signal("long_redirect_chain", 10, f"{redirect_count} HTTP redirects"))
 
     if not complete:
+        why = f"HTTP {last.status}" if (last.status or 0) >= 400 else "error, gate or hop limit"
         signals.append(Signal(
             "chain_incomplete", 30,
-            "Could not reach the end of the chain (error, gate or hop limit); treat as unverified",
+            f"Could not reach the end of the chain ({why}); treat as unverified",
         ))
     return signals
 

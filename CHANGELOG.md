@@ -22,6 +22,18 @@ changes between minor versions.
   `0.1.0b1`) and `demo/run_demo.py`, a no-live-content end-to-end demo.
 
 ### Fixed
+- A copied Microsoft, Google or Dropbox sign-in page hosted inside the brand's own domains (Azure
+  storage and VMs, SharePoint, Google Sites, `googleusercontent.com`) was trusted as the brand's own
+  and could score `clean`. On SharePoint only a copy of the sign-in page counts, because real sharing
+  links prompt for an email or password there.
+- Links to Google Docs, Drive and Sites, OneDrive and Microsoft Forms were skipped as boilerplate, and
+  links between two customers of one platform (`a.pages.dev` to `b.pages.dev`) as same-site. Both are
+  now followed, and Google's `google.com/url?q=` redirects are unwrapped.
+- A chain ending on an HTTP error page (403, 404, 503...) counted as finished and `clean`. It is now
+  unverified (`chain_incomplete`, `suspicious`). Expect more `suspicious` verdicts for dead links.
+- Blocklists could contain a whole hosting platform (`vercel.app`, `netlify.app`,
+  `azurewebsites.net`...). Only the exact host is listed now, and `phishing_domain` in IOC files names
+  that host too.
 - A sign-in form inside an iframe ("secure document viewer") was attributed to the wrapper page,
   so brand matching saw none of the framed page's title or text and judged the wrong domain. The
   worker now records the frame's URL, title, text and HTML and signals use them.

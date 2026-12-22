@@ -14,8 +14,10 @@ exactly what a naive brand matcher gets wrong.
 luretrace -c config.yaml eval eval/benign_logins.csv --out eval-benign.json
 ```
 
-Last result (2026-12-05, `0.1.0b1` plus host signals): 17 of 17 clean, 0 false positives,
-0 incomplete. Run it again after every change to `signals.py` or `chain.py`, and grow it with
+Last result (2026-12-21, unreleased): 15 of 17 clean, 2 unverified, 0 false positives among the 15
+completed scans. PayPal refused the scanner (HTTP 403) and the Amazon URL is a dead page (HTTP 404).
+The 2026-12-05 run reported 17 of 17 clean because error pages still counted as clean then, so read
+`completed_only` for the false-positive rate. Run it again after every change to `signals.py` or `chain.py`, and grow it with
 the sign-in pages and file-share links your own mail contains.
 
 ## Malicious set (do this in a lab only)

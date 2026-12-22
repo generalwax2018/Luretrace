@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 import re
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
-from .domains import in_domains, registrable
+from .domains import host_of, in_domains, registrable, site_of
 
 FILE_SHARE_DOMAINS = {
     "sharepoint.com", "1drv.ms", "onedrive.live.com", "dropbox.com", "dropboxusercontent.com",
@@ -13,9 +13,11 @@ FILE_SHARE_DOMAINS = {
     "notion.so", "evernote.com", "adobe.com", "acrobat.com", "egnyte.com", "sharefile.com",
     "smartsheet.com", "figma.com", "padlet.com", "linktr.ee", "github.io", "pages.dev",
     "workers.dev", "web.app", "firebaseapp.com", "blob.core.windows.net", "amazonaws.com",
+    "forms.office.com", "forms.cloud.microsoft",
 }
 
-# Footer/boilerplate destinations that are never the next step of a lure.
+# Footer/boilerplate destinations that are never the next step of a lure, except for the file-share
+# hosts above that live under them (docs.google.com, onedrive.live.com, forms.office.com...).
 BORING_DOMAINS = {
     "microsoft.com", "office.com", "live.com", "google.com", "gstatic.com", "apple.com",
     "w3.org", "aka.ms", "facebook.com", "twitter.com", "x.com", "linkedin.com", "youtube.com",
@@ -38,22 +40,41 @@ def is_file_share(url: str) -> bool:
     return in_domains(url, FILE_SHARE_DOMAINS)
 
 
+def _unwrap_google_redirect(href: str) -> str:
+    """Google Docs, Forms and Sites rewrite outbound links to www.google.com/url?q=<target>."""
+    if host_of(href) not in ("www.google.com", "google.com") or urlsplit(href).path != "/url":
+        return href
+    query = parse_qs(urlsplit(href).query)
+    target = (query.get("q") or query.get("url") or [""])[0]
+    return target if target.lower().startswith(("http://", "https://")) else href
+
+
+def _link_site(url: str) -> str:
+    """site_of(), but file shares under a boilerplate domain are kept apart, so a Google Doc that
+    links to a Google Sites page counts as leaving the site."""
+    if is_file_share(url) and registrable(url) in BORING_DOMAINS:
+        return host_of(url)
+    return site_of(url)
+
+
 def pick_next(links: list[dict], current_url: str, seen: set[str]) -> dict | None:
     """Choose the most lure-like external link from a page, or None to stop.
 
     links: [{"href": str, "text": str}, ...] gathered from every frame on the page.
     """
-    here = registrable(current_url)
+    here = _link_site(current_url)
     candidates = []
     for link in links:
         href = (link.get("href") or "").strip()
-        if not href.lower().startswith(("http://", "https://")) or href in seen:
+        if not href.lower().startswith(("http://", "https://")):
             continue
-        reg = registrable(href)
-        if reg in BORING_DOMAINS:
+        href = _unwrap_google_redirect(href)
+        if href in seen:
+            continue
+        if registrable(href) in BORING_DOMAINS and not is_file_share(href):
             continue
         # Same-site links are boilerplate, except a payload served from the lure's own host.
-        if reg == here and not RISKY_DOWNLOAD.search(urlsplit(href).path):
+        if _link_site(href) == here and not RISKY_DOWNLOAD.search(urlsplit(href).path):
             continue
         text = link.get("text") or ""
         score = 2 * len(LURE_WORDS.findall(text)) + (1 if LURE_WORDS.search(href) else 0)
@@ -62,7 +83,7 @@ def pick_next(links: list[dict], current_url: str, seen: set[str]) -> dict | Non
         return None
     candidates.sort(key=lambda c: -c[0])
     best = candidates[0]
-    distinct = {registrable(c[1]) for c in candidates}
+    distinct = {_link_site(c[1]) for c in candidates}
     # Follow a keyword match, or the only external destination on a sparse page.
     if best[0] > 0 or len(distinct) == 1:
         return {"href": best[1], "text": best[2]}

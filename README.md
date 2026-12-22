@@ -169,10 +169,10 @@ luretrace does not sit inline. Copy mail to a mailbox it can read:
 
 | Signal | Score | Meaning |
 | --- | --- | --- |
-| `brand_login_off_domain` | 45-80 | Branded sign-in page on a domain the brand does not own |
+| `brand_login_off_domain` | 45-80 | Branded sign-in page on a domain the brand does not own, or on customer hosting inside its domains |
 | `internal_address_probe` | 40 | Page tried to reach a private or metadata address |
 | `credential_form_after_hop` | 30 | Unbranded password form reached by following a link |
-| `chain_incomplete` | 30 | Chain could not be followed to an end |
+| `chain_incomplete` | 30 | Chain could not be followed to an end, or ended on an HTTP error page |
 | `download_triggered` | 25 | The chain delivered a file |
 | `fileshare_lure_to_login` | 20 | File-share link ended at a credential form elsewhere |
 | `recipient_in_url` | 20 | Link carries the recipient's address (plain, encoded or base64) |
